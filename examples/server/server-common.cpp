@@ -1273,22 +1273,50 @@ json convert_anthropic_to_oai(const json & body) {
                     std::string tool_use_id = json_value(block, "tool_use_id", std::string());
 
                     auto result_content = json_value(block, "content", json());
-                    std::string result_text;
-                    if (result_content.is_string()) {
-                        result_text = result_content.get<std::string>();
-                    } else if (result_content.is_array()) {
+
+                    if (result_content.is_array()) {
+                        json result_contents = json::array();
                         for (const auto & c : result_content) {
-                            if (json_value(c, "type", std::string()) == "text") {
-                                result_text += json_value(c, "text", std::string());
+                            std::string c_type = json_value(c, "type", std::string());
+                            if (c_type == "text") {
+                                result_contents.push_back(c);
+                            } else if (c_type == "image") {
+                                json source = json_value(c, "source", json::object());
+                                std::string source_type = json_value(source, "type", std::string());
+
+                                if (source_type == "base64") {
+                                    std::string media_type = json_value(source, "media_type", std::string("image/jpeg"));
+                                    std::string data = json_value(source, "data", std::string());
+                                    std::ostringstream ss;
+                                    ss << "data:" << media_type << ";base64," << data;
+
+                                    result_contents.push_back({
+                                        {"type", "image_url"},
+                                        {"image_url", {
+                                            {"url", ss.str()}
+                                        }}
+                                        });
+                                }
+                            } else {
+                                LOG_INFO("unknown content type %s", c_type.c_str());
                             }
                         }
+                        tool_results.push_back({
+                            {"role", "tool"},
+                            {"tool_call_id", tool_use_id},
+                            {"content", result_contents}
+                            });
+                    } else {
+                        std::string result_text;
+                        if (result_content.is_string()) {
+                            result_text = result_content.get<std::string>();
+                        }
+                        tool_results.push_back({
+                            {"role", "tool"},
+                            {"tool_call_id", tool_use_id},
+                            {"content", result_text}
+                            });
                     }
-
-                    tool_results.push_back({
-                        {"role", "tool"},
-                        {"tool_call_id", tool_use_id},
-                        {"content", result_text}
-                        });
                 }
             }
 
